@@ -62,11 +62,11 @@ fn held_serial_groups_leave_saturated_parallel_candidates_available() {
 /// @impl:src/task_pool_inner.rs
 /// @critical
 /// Scenario: fixed_ticket_intervals_match_queue_weights
-/// Given 组0有17个任务、组5有1个、组12有33个、组9被占用且余1个，五档并发提示分别为3、2、1、1、1
-/// When 以ticket从0到11722逐个调用pop并将任务放回原队列，再用u64::MAX调用一次pop
-/// Then 各候选命中数等于其区间长度（串行编码乘100、并发提示乘档位权重，含编码3与High档），
+/// Given 五档串行组0、5、12、14、18分别有17、1、33、1、1个任务，组9被占用且余1个；五档并发提示为3、2、1、1、1
+/// When 以ticket从0到22434逐个调用pop并将任务放回原队列，再用u64::MAX调用一次pop
+/// Then 各候选命中数等于其提示乘所在档位权重，
 ///      占用组从不命中，ticket等于总权重时回绕到组0，u64::MAX按总权重取模后落入对应区间，
-///      释放占用后组9重新计入
+///      释放后同为中档的组9和组12仍按各自提示独立计权
 #[test]
 fn fixed_ticket_intervals_match_queue_weights() {
     scheduling_pool_test_inner::fixed_ticket_intervals_match_queue_weights();
@@ -106,7 +106,7 @@ fn saturated_fields_drain_under_fixed_tickets() {
 /// Scenario: serial_count_band_boundaries_change_public_ticket_intervals
 /// Given 组0分别有16、17、32、33、48、49个任务，最低档各有1个任务
 /// When 在每个独立池枚举固定落点，持有一个串行句柄，再释放并排空
-/// Then 串行区间依次长100、200、200、300、300、300；占用时仅最低档可选，
+/// Then 最低档串行区间依次长1、2、2、3、3、3；占用时仅并发最低档可选，
 ///      释放后按剩余数量重新编码，每个任务恰好取出一次且最终为空
 #[test]
 fn serial_count_band_boundaries_change_public_ticket_intervals() {

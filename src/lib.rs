@@ -59,44 +59,8 @@ mod queue_length_estimates;
 mod queue_length_estimates_inner;
 pub use queue_length_estimates::QueueLengthEstimates;
 
-/// @public 概率调度的档位权重，不表示严格执行顺序。
-/// 仅影响排队后的选择；并发档位的有效权重是数量提示乘以本档权重。
-/// 快速交接不比较档位，低权重任务也可能先于已排队的高权重任务执行。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TaskWeight {
-    /// 最高档，单位提示权重为 10000。
-    Highest = 10_000,
-    /// 高档，单位提示权重为 1000。
-    High = 1_000,
-    /// 中档，单位提示权重为 100；串行队列的每个压缩数量档也使用此权重。
-    Middle = 100,
-    /// 低档，单位提示权重为 10。
-    Low = 10,
-    /// 最低档，单位提示权重为 1。
-    Lowest = 1,
-}
-
-/// @public 合法的串行队列索引，取值范围为0..21。
-/// 字段私有，外部安全代码只能通过校验构造；可复制并重复用于提交。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SerialQueueIndex(u8);
-
-impl SerialQueueIndex {
-    /// @public 校验索引；0..21返回Some，其他值返回None，无副作用且不panic。
-    /// 可用于常量求值，在编译期构造固定队列索引。
-    pub const fn new(index: usize) -> Option<Self> {
-        if index < 21 {
-            Some(Self(index as u8))
-        } else {
-            None
-        }
-    }
-
-    /// @public 返回已校验的数组索引，始终小于21。
-    pub const fn get(self) -> usize {
-        self.0 as usize
-    }
-}
+mod serial_queue_index;
+pub use serial_queue_index::{SerialQueueIndex, TaskWeight};
 
 /// @public 外部执行器接收协议；线程及任务实际执行由实现者负责。
 /// 这些回调用于提交时的快速交接，普通 `pop` 不会自动调用执行器。
@@ -187,6 +151,18 @@ impl<T, TE: TaskExecutor<T>> TaskPool<T, TE> {
     /// 只有调用方持续提供适当分布的随机输入时才形成概率调度，固定输入不保证公平性。
     /// 仅返回排队任务，不会返回已被执行器接受的快速任务，也不会自动执行任务。
     pub fn pop(&'static self, random: u64) -> Option<TaskHandle<T, TE>> {
+        // 分档设计已确认；每次取模均使用原始 random。
+        // flowchart TD
+        //   A[读取状态，沿用本次排除集] --> B[跳过占用串行组、已排除和零提示候选]
+        //   B --> C[提示乘所属倍率，先串行全局索引，后并发从低到高；求总权重]
+        //   C --> D{总权重为零}
+        //   D -->|是| E[返回 None]
+        //   D -->|否| F[原始 random 取模并认领落点候选]
+        //   F -->|竞争失败| A
+        //   F -->|认领成功| G{取到任务}
+        //   G -->|是| H[返回句柄，串行占用保持到句柄释放]
+        //   G -->|否| I[修复提示，串行释放占用，再排除该候选]
+        //   I --> A
         inner::pop_inner(self, random)
     }
 }

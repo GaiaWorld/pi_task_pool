@@ -514,7 +514,18 @@ pub(super) fn estimate_waiting_inner(serial_state: u64, parallel_states: u64) ->
 
 /// @internal
 
-/// 按串行0..21、并发最低至最高排列区间，跳过排除/占用/零提示。串行编码*100，并发提示*档位值；ticket须在总权重区间内，无候选返回None。
+/// 计算同一份状态读数中某个串行候选的区间长度，供求和和选择共用。
+#[inline]
+fn serial_interval(serial_state: u64, excluded_serial: u32, index: usize) -> u64 {
+    let field = (serial_state >> (index * 3)) & 7;
+    if excluded_serial & (1 << index) != 0 || field & 1 != 0 || field >> 1 == 0 {
+        return 0;
+    }
+    let weight = SerialQueueIndex::new(index).expect("调度只遍历合法串行索引").weight();
+    (field >> 1) * weight as u64
+}
+
+/// 按串行全局索引、并发最低至最高排列区间。ticket 须在总权重区间内。
 pub(super) fn select_queue_inner(
     serial_state: u64,
     parallel_states: u64,
@@ -524,11 +535,7 @@ pub(super) fn select_queue_inner(
 ) -> Option<QueueSelection> {
     let mut remaining = ticket;
     for index in 0..21 {
-        let field = (serial_state >> (index * 3)) & 7;
-        if excluded_serial & (1 << index) != 0 || field & 1 != 0 {
-            continue;
-        }
-        let interval = (field >> 1) * 100;
+        let interval = serial_interval(serial_state, excluded_serial, index);
         if remaining < interval {
             return Some(QueueSelection::Serial(index));
         }
@@ -550,7 +557,7 @@ pub(super) fn select_queue_inner(
 
 /// @internal
 
-/// 与选择芯使用相同顺序和过滤条件，u64累加编码*100及并发提示*档位权重，空集为0。
+/// 与选择芯使用相同规则，累加各队列的数量提示乘所属档位倍率，空集为 0。
 pub(super) fn total_weight_inner(
     serial_state: u64,
     parallel_states: u64,
@@ -559,10 +566,7 @@ pub(super) fn total_weight_inner(
 ) -> u64 {
     let mut total = 0;
     for index in 0..21 {
-        let field = (serial_state >> (index * 3)) & 7;
-        if excluded_serial & (1 << index) == 0 && field & 1 == 0 {
-            total += (field >> 1) * 100;
-        }
+        total += serial_interval(serial_state, excluded_serial, index);
     }
     for (index, weight) in PARALLEL_WEIGHTS.into_iter().enumerate() {
         if excluded_parallel & (1 << index) == 0 {

@@ -158,6 +158,7 @@ pub(super) fn paused_repairer_republishes_hidden_task_on_resume() {
 
 pub(super) fn competing_consumer_retry_reuses_nonzero_random() {
     let pool = TaskPool::new(Queued);
+    pool.push_serial(6, crate::SerialQueueIndex::new(5).unwrap());
     pool.push_parallel(7, TaskWeight::Low);
     pool.push_parallel(8, TaskWeight::Low);
     pool.push_parallel(9, TaskWeight::Middle);
@@ -169,18 +170,20 @@ pub(super) fn competing_consumer_retry_reuses_nonzero_random() {
         if point == "parallel_empty_pop" && !recorded.replace(true) {
             // 首选最低档取空后提示已减零；另一消费者取走低档7。
             assert_eq!(pool.parallel_states.load(Ordering::Acquire) & 8191, 0);
-            assert_eq!(*pool.pop(0).expect("competing consumer takes low queue"), 7);
+            assert_eq!(*pool.pop(10).expect("competing consumer takes low queue"), 7);
         }
     }));
-    // 初始权重1+2*10+100=121，121取模首先选取空的最低档。
-    // 竞争消费后剩余10+100=110，原输入121取模为11，须选中中档。
-    let chosen = pool.pop(121).expect("retry must select a remaining queue");
+    // 初始总权重为131，141取模为10，选中取空的并发最低档。
+    // 重试总权重为120（串行10 + 并发10 + 100），原输入取模为21，跳过前两个区间。
+    // 若误用旧落点10会选并发低档；若改用0会选串行组5。
+    let chosen = pool.pop(141).expect("retry must select a remaining queue");
     assert!(hit.get(), "must hit the empty-pop competition window");
     assert_eq!(*chosen, 9, "retry must reuse the caller's nonzero random");
     drop(chosen);
     drop(_reset);
+    assert_eq!(*pool.pop(0).expect("serial task remains"), 6);
     assert_eq!(*pool.pop(0).expect("low task remains"), 8);
-    assert!(pool.pop(121).is_none());
+    assert!(pool.pop(141).is_none());
 }
 
 struct RejectFast;

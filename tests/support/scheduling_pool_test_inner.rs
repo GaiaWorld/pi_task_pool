@@ -358,13 +358,15 @@ fn take(pool: &'static TaskPool<Task, QueuedOnly>, random: u64) -> Candidate {
 
 fn expected_candidate(ticket: u64) -> Candidate {
     match ticket {
-        0..=199 => Candidate::Serial(0),
-        200..=299 => Candidate::Serial(5),
-        300..=599 => Candidate::Serial(12),
-        600..=602 => Candidate::Parallel(0),
-        603..=622 => Candidate::Parallel(1),
-        623..=722 => Candidate::Parallel(2),
-        723..=1722 => Candidate::Parallel(3),
+        0..=1 => Candidate::Serial(0),
+        2..=11 => Candidate::Serial(5),
+        12..=311 => Candidate::Serial(12),
+        312..=1311 => Candidate::Serial(14),
+        1312..=11311 => Candidate::Serial(18),
+        11312..=11314 => Candidate::Parallel(0),
+        11315..=11334 => Candidate::Parallel(1),
+        11335..=11434 => Candidate::Parallel(2),
+        11435..=12434 => Candidate::Parallel(3),
         _ => Candidate::Parallel(4),
     }
 }
@@ -386,6 +388,9 @@ pub fn fixed_ticket_intervals_match_queue_weights() {
     for sequence in 0..33 {
         pool.push_serial(serial_task(12, sequence), group_twelve);
     }
+    for group in [14, 18] {
+        pool.push_serial(serial_task(group, 0), SerialQueueIndex::new(group).unwrap());
+    }
     for sequence in 0..3 {
         pool.push_parallel(parallel_task(0, sequence), TaskWeight::Lowest);
     }
@@ -396,8 +401,8 @@ pub fn fixed_ticket_intervals_match_queue_weights() {
     pool.push_parallel(parallel_task(3, 0), TaskWeight::High);
     pool.push_parallel(parallel_task(4, 0), TaskWeight::Highest);
 
-    // 200(组0,编码2)+100(组5,编码1)+300(组12,编码3)+3+20+100+1000+10000。
-    const TOTAL: u64 = 11_723;
+    // 串行五档分别贡献 2、10、300、1000、10000；组9被占用。
+    const TOTAL: u64 = 22_435;
     for ticket in 0..TOTAL {
         assert_eq!(
             take(&pool, ticket),
@@ -415,8 +420,14 @@ pub fn fixed_ticket_intervals_match_queue_weights() {
     );
 
     drop(held);
-    // 释放后组9重新计入并排在组12之前：300..399 命中组9。
-    assert_eq!(take(&pool, 300), Candidate::Serial(9));
+    // 释放后同为中档的组9和组12分别贡献100和300，独立占据区间。
+    for ticket in [12, 111] {
+        assert_eq!(take(&pool, ticket), Candidate::Serial(9));
+    }
+    for ticket in [112, 411] {
+        assert_eq!(take(&pool, ticket), Candidate::Serial(12));
+    }
+    assert_eq!(take(&pool, 412), Candidate::Serial(14));
     // 枚举期间每个任务取出后都已放回，最终存货必须与初始快照完全一致。
     let mut remaining: std::collections::BTreeMap<(u8, usize), usize> =
         std::collections::BTreeMap::new();
@@ -434,6 +445,8 @@ pub fn fixed_ticket_intervals_match_queue_weights() {
         ((0, 5), 1),
         ((0, 9), 1),
         ((0, 12), 33),
+        ((0, 14), 1),
+        ((0, 18), 1),
         ((1, 0), 3),
         ((1, 1), 2),
         ((1, 2), 1),
@@ -514,9 +527,9 @@ pub fn serial_count_band_boundaries_change_public_ticket_intervals() {
             pool.push_serial(serial_task(0, sequence), index);
         }
         pool.push_parallel(parallel_task(0, 0), TaskWeight::Lowest);
-        let initial_total = initial_band * 100 + 1;
+        let initial_total = initial_band + 1;
         for ticket in 0..initial_total {
-            let expected = if ticket < initial_band * 100 {
+            let expected = if ticket < initial_band {
                 Candidate::Serial(0)
             } else {
                 Candidate::Parallel(0)
@@ -530,9 +543,9 @@ pub fn serial_count_band_boundaries_change_public_ticket_intervals() {
         assert_eq!(take(pool, 0), Candidate::Parallel(0));
         assert_eq!(take(pool, initial_total), Candidate::Parallel(0));
         drop(held);
-        let remaining_total = remaining_band * 100 + 1;
+        let remaining_total = remaining_band + 1;
         for ticket in 0..remaining_total {
-            let expected = if ticket < remaining_band * 100 {
+            let expected = if ticket < remaining_band {
                 Candidate::Serial(0)
             } else {
                 Candidate::Parallel(0)

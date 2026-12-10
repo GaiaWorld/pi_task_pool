@@ -85,9 +85,9 @@ fn paused_repairer_republishes_hidden_task_on_resume() {
 /// @seam: inner；公共API无法精确安排取空与另一消费者取走低档任务之间的重选窗口。
 /// @critical
 /// Scenario: competing_consumer_retry_reuses_nonzero_random
-/// Given 最低档暂时多报1而队列空，低档排队7、8，中档排队9；原输入为121
+/// Given 串行低档排队6，并发最低档空而多报1，低档排队7、8，中档排队9；原输入141
 /// When 首次落在取空的最低档，另一消费者在取空窗口取走低档任务7后恢复本次获取
-/// Then 窗口命中、重选使用121按新总权重110取模而得到中档9；低档8仍可取得，最终排空
+/// Then 窗口命中、重选用141按含串行候选的新总权重120取模而得到中档9；任务6、8仍可取得，最终排空
 #[test]
 fn competing_consumer_retry_reuses_nonzero_random() {
     task_pool_inner_test_inner::competing_consumer_retry_reuses_nonzero_random();
